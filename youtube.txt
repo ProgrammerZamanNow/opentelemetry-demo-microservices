@@ -19,7 +19,8 @@ Yang kalian dapet di video ini:
 
 Bonus drama: video ini ada bug live yang harus kita debug pake Jaeger sendiri - kerasa banget kenapa observability bukan barang opsional di dunia microservices.
 
-Repo dan source code lengkapnya ada di pinned comment.
+Source code lengkapnya bisa di-clone di sini:
+https://github.com/ProgrammerZamanNow/opentelemetry-demo-microservices
 
 
 ===== TIMELINE =====
@@ -34,6 +35,11 @@ Repo dan source code lengkapnya ada di pinned comment.
 29:09  Trik Memberi Informasi Trace ke Client
 30:44  OpenTelemetry untuk Non API Call
 31:47  Outro
+
+
+===== SOURCE CODE =====
+
+https://github.com/ProgrammerZamanNow/opentelemetry-demo-microservices
 
 
 ===== STACK & TOOLS =====
