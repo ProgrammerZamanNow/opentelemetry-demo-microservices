@@ -1,0 +1,30 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.swp
+
+# Java / Maven
+order-service/target/
+order-service/.mvn/wrapper/maven-wrapper.jar
+order-service/HELP.md
+
+# Node / Bun
+node_modules/
+*.log
+npm-debug.log*
+.npm/
+bun.lockb
+
+# Go
+payment-service/payment-service
+*.test
+*.out
+
+# Env
+.env
+.env.local

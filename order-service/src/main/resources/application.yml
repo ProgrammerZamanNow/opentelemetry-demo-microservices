@@ -1,0 +1,28 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: order-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/orderdb}
+    username: ${SPRING_DATASOURCE_USERNAME:demo}
+    password: ${SPRING_DATASOURCE_PASSWORD:demo}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        format_sql: true
+    show-sql: false
+
+services:
+  product:
+    base-url: ${PRODUCT_SERVICE_URL:http://localhost:3000}
+  payment:
+    base-url: ${PAYMENT_SERVICE_URL:http://localhost:8081}
+
+logging:
+  level:
+    com.demo.order: INFO
