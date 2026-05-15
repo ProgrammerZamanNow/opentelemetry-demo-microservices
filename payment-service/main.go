@@ -12,17 +12,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Payment struct {
-	ID         int64     `json:"id"`
-	OrderID    int64     `json:"order_id"`
-	Customer   string    `json:"customer"`
-	Amount     float64   `json:"amount"`
-	Method     string    `json:"method"`
-	Status     string    `json:"status"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID        int64     `json:"id"`
+	OrderID   int64     `json:"order_id"`
+	Customer  string    `json:"customer"`
+	Amount    float64   `json:"amount"`
+	Method    string    `json:"method"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type PaymentRequest struct {
@@ -43,7 +46,22 @@ func main() {
 	dbURL := getenv("DATABASE_URL", "postgres://demo:demo@localhost:5432/paymentdb?sslmode=disable")
 	notifURL := getenv("NOTIFICATION_SERVICE_URL", "http://localhost:3001")
 
-	pool, err := pgxpool.New(context.Background(), dbURL)
+	ctx := context.Background()
+	otelShutdown, err := setupOTelSDK(ctx)
+	if err != nil {
+		log.Fatalf("setup otel: %v", err)
+	}
+	defer func() {
+		_ = otelShutdown(context.Background())
+	}()
+
+	cfg, err := pgxpool.ParseConfig(dbURL)
+	if err != nil {
+		log.Fatalf("parse db url: %v", err)
+	}
+	cfg.ConnConfig.Tracer = otelpgx.NewTracer()
+
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		log.Fatalf("connect db: %v", err)
 	}
@@ -56,13 +74,16 @@ func main() {
 	app := &App{
 		db:                  pool,
 		notificationBaseURL: notifURL,
-		httpClient:          &http.Client{Timeout: 5 * time.Second},
+		httpClient: &http.Client{
+			Timeout:   5 * time.Second,
+			Transport: otelhttp.NewTransport(http.DefaultTransport),
+		},
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/health", app.handleHealth)
-	mux.HandleFunc("/payments", app.handlePayments)
-	mux.HandleFunc("/payments/", app.handlePaymentByID)
+	mux.Handle("/health", otelhttp.NewHandler(http.HandlerFunc(app.handleHealth), "GET /health"))
+	mux.Handle("/payments", otelhttp.NewHandler(http.HandlerFunc(app.handlePayments), "/payments"))
+	mux.Handle("/payments/", otelhttp.NewHandler(http.HandlerFunc(app.handlePaymentByID), "/payments/{id}"))
 
 	addr := ":" + port
 	log.Printf("payment-service listening on %s", addr)
@@ -174,12 +195,16 @@ func (a *App) createPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	go a.sendNotification(p)
+	// Fire-and-forget notification: copy trace context onto a background context
+	// so the work survives the request returning (per OTel Go docs guidance on
+	// propagating context to detached goroutines).
+	notifCtx := trace.ContextWithSpanContext(context.Background(), trace.SpanContextFromContext(r.Context()))
+	go a.sendNotification(notifCtx, p)
 
 	writeJSON(w, http.StatusCreated, p)
 }
 
-func (a *App) sendNotification(p Payment) {
+func (a *App) sendNotification(ctx context.Context, p Payment) {
 	subject := fmt.Sprintf("Payment %s for order #%d", p.Status, p.OrderID)
 	message := fmt.Sprintf("Your payment of %.2f via %s has %s.", p.Amount, p.Method, strings.ToLower(p.Status))
 
@@ -192,13 +217,17 @@ func (a *App) sendNotification(p Payment) {
 	}
 
 	body, _ := json.Marshal(payload)
-	resp, err := a.httpClient.Post(
-		a.notificationBaseURL+"/notifications",
-		"application/json",
-		bytes.NewReader(body),
-	)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.notificationBaseURL+"/notifications", bytes.NewReader(body))
 	if err != nil {
-		log.Printf("notification failed: %v", err)
+		log.Printf("notification request build failed: %v", err)
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		log.Printf("notification dispatch failed: %v", err)
 		return
 	}
 	defer resp.Body.Close()

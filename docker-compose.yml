@@ -17,6 +17,15 @@ services:
       timeout: 5s
       retries: 10
 
+  jaeger:
+    image: jaegertracing/all-in-one:1.69.0
+    container_name: jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"   # Jaeger UI
+      - "4318:4318"     # OTLP HTTP receiver (exposed for local debug)
+
   product-service:
     build: ./product-service
     container_name: product-service
@@ -25,9 +34,17 @@ services:
     environment:
       DATABASE_URL: postgres://demo:demo@postgres:5432/productdb
       PORT: 3000
+      OTEL_SERVICE_NAME: product-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
     depends_on:
       postgres:
         condition: service_healthy
+      jaeger:
+        condition: service_started
 
   notification-service:
     build: ./notification-service
@@ -37,9 +54,18 @@ services:
     environment:
       DATABASE_URL: postgres://demo:demo@postgres:5432/notificationdb
       PORT: 3001
+      OTEL_SERVICE_NAME: notification-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_NODE_RESOURCE_DETECTORS: env,host,os,process
     depends_on:
       postgres:
         condition: service_healthy
+      jaeger:
+        condition: service_started
 
   payment-service:
     build: ./payment-service
@@ -50,10 +76,18 @@ services:
       DATABASE_URL: postgres://demo:demo@postgres:5432/paymentdb?sslmode=disable
       PORT: 8081
       NOTIFICATION_SERVICE_URL: http://notification-service:3001
+      OTEL_SERVICE_NAME: payment-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
     depends_on:
       postgres:
         condition: service_healthy
       notification-service:
+        condition: service_started
+      jaeger:
         condition: service_started
 
   order-service:
@@ -67,12 +101,22 @@ services:
       SPRING_DATASOURCE_PASSWORD: demo
       PRODUCT_SERVICE_URL: http://product-service:3000
       PAYMENT_SERVICE_URL: http://payment-service:8081
+      OTEL_SERVICE_NAME: order-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_INSTRUMENTATION_COMMON_DEFAULT_ENABLED: "true"
+      JAVA_TOOL_OPTIONS: "-javaagent:/app/otel-agent.jar -XX:MaxRAMPercentage=60"
     depends_on:
       postgres:
         condition: service_healthy
       product-service:
         condition: service_started
       payment-service:
+        condition: service_started
+      jaeger:
         condition: service_started
 
 volumes:
